@@ -11,6 +11,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: profile-calendar-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   render:
     runs-on: ubuntu-24.04
@@ -30,13 +34,26 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm test
       - run: npm run build
-      - name: Save both verified themes
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - name: Stage only the two verified calendars
+        run: |
+          mkdir -p "$RUNNER_TEMP/site/assets"
+          cp output/calendar-{dark,light}.webp "$RUNNER_TEMP/site/assets/"
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
-          name: calendar
-          path: |
-            output/calendar-dark.webp
-            output/calendar-light.webp
-          if-no-files-found: error
-          retention-days: 1
-          compression-level: 0
+          path: ${{ runner.temp }}/site
+
+  deploy:
+    needs: render
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}assets/calendar-dark.webp
+    steps:
+      - name: Publish both themes to GitHub Pages
+        id: publish
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

@@ -54,11 +54,40 @@ test('reject incomplete, stale and inconsistent calendars', () => {
   assert.throws(() => calendar(grid, new Date('2026-12-16')), /ends on/)
 })
 
-test('the published loop has 384 frames and repeats forever', () => {
+test('reject the oversized original and broken animation metadata', () => {
   const loop = { duration: 16, fps: 24 }
   const buffer = readFileSync('assets/calendar-dark.webp')
-  verifyAnimation(buffer, loop)
-  assert.throws(() => verifyAnimation(buffer.subarray(0, -20), loop))
+  assert.throws(() => verifyAnimation(buffer, loop), /WebP uses/)
+  const checkMetadata = (data) => verifyAnimation(data, loop, buffer.length)
+  checkMetadata(buffer)
+  assert.throws(() => checkMetadata(buffer.subarray(0, -20)))
   buffer.writeUInt16LE(1, buffer.indexOf('ANIM') + 12)
-  assert.throws(() => verifyAnimation(buffer, loop))
+  assert.throws(() => checkMetadata(buffer))
+})
+
+test('the profile loads each theme from the deployed path and links to the website', async () => {
+  const browser = await chromium.launch({ channel: 'chrome' })
+  try {
+    for (const theme of ['light', 'dark']) {
+      const page = await browser.newPage({ colorScheme: theme })
+      const asset = `assets/calendar-${theme}.webp`
+      const url = `https://per2plex.github.io/per2plex/${asset}`
+      await page.route('**/*', (route) =>
+        route.request().url() === url
+          ? route.fulfill({ path: asset })
+          : route.abort(),
+      )
+      await page.setContent(readFileSync('README.md', 'utf8'))
+      const image = page.locator('picture img')
+      await image.evaluate((img) => img.decode())
+      assert.equal(await image.evaluate((img) => img.currentSrc), url)
+      assert.equal(
+        await image.evaluate((img) => img.closest('a').href),
+        'https://perplex.dev/',
+      )
+      await page.close()
+    }
+  } finally {
+    await browser.close()
+  }
 })

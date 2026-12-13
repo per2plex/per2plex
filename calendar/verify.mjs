@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict'
 
+/** Leave room below the GitHub image proxy limit for both themes. */
+export const maxBytes = 4_800_000
+
 /** Reject truncated WebPs, still images and animations that drift from the expected loop. */
-export function verifyAnimation(bytes, loop) {
+export function verifyAnimation(bytes, loop, limit = maxBytes) {
+  assert(
+    bytes.length <= limit,
+    `WebP uses ${bytes.length} bytes. Reduce the encoder quality below the ${limit} byte budget.`,
+  )
   assert.equal(bytes.toString('ascii', 0, 4), 'RIFF')
   assert.equal(bytes.toString('ascii', 8, 12), 'WEBP')
   assert.equal(bytes.readUInt32LE(4) + 8, bytes.length)

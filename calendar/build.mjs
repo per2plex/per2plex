@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import {
   mkdtempSync,
+  statSync,
   mkdirSync,
   readFileSync,
   writeFileSync,
@@ -12,7 +13,7 @@ import { join } from 'node:path'
 import { chromium } from 'playwright-core'
 import { calendar, readGrid } from './grid.mjs'
 import { prepareCanvas } from './draw.mjs'
-import { verifyAnimation } from './verify.mjs'
+import { verifyAnimation, maxBytes } from './verify.mjs'
 
 const loop = { fps: 24, duration: 16, disk: 8, fade: 0.75, initialWeeks: 30 }
 const themes = ['dark', 'light']
@@ -66,25 +67,32 @@ try {
   }
   for (const theme of themes) {
     const file = path(`calendar-${theme}.webp`)
-    ffmpeg(
-      '-framerate',
-      String(loop.fps),
-      '-i',
-      path(theme + '-%d.png'),
-      '-vf',
-      'scale=972:268:flags=lanczos',
-      '-c:v',
-      'libwebp_anim',
-      '-loop',
-      '0',
-      '-quality',
-      '76',
-      '-compression_level',
-      '4',
-      file,
-    )
-    verifyAnimation(readFileSync(file), loop)
-    console.log(theme, count, 'frames verified')
+    // GitHub's image proxy rejected the original 5.4 MB and 6.3 MB files.
+    // Keep the calendar at its profile width and lower quality only for busier years.
+    for (const quality of [74, 62, 50]) {
+      ffmpeg(
+        '-y',
+        '-framerate',
+        String(loop.fps),
+        '-i',
+        path(theme + '-%d.png'),
+        '-vf',
+        'scale=748:206:flags=lanczos',
+        '-c:v',
+        'libwebp_anim',
+        '-loop',
+        '0',
+        '-quality',
+        String(quality),
+        '-compression_level',
+        '4',
+        file,
+      )
+      if (statSync(file).size <= maxBytes) break
+    }
+    const bytes = readFileSync(file)
+    verifyAnimation(bytes, loop)
+    console.log(theme, count, 'frames verified in', bytes.length, 'bytes')
   }
   mkdirSync('output', { recursive: true })
   for (const theme of themes) {
