@@ -1,0 +1,11 @@
+{
+  "name": "profile-calendar",
+  "private": true,
+  "scripts": {
+    "test": "node --test",
+    "build": "node calendar/build.mjs"
+  },
+  "dependencies": {
+    "playwright-core": "1.65.0"
+  }
+}
