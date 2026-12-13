@@ -1,0 +1,57 @@
+name: Seed the profile calendar on Pages
+
+on:
+  push:
+    branches: [gh-pages]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: profile-calendar-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  render:
+    if: github.event.created
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: 494161a2809bd99728fcd60770230c3660038447
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Install the WebP encoder and calendar fonts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg fonts-liberation
+      - run: npm ci --ignore-scripts
+      - run: npm test
+      - run: npm run build
+      - name: Stage only the two verified calendars
+        run: |
+          mkdir -p "$RUNNER_TEMP/site/assets"
+          cp output/calendar-{dark,light}.webp "$RUNNER_TEMP/site/assets/"
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: ${{ runner.temp }}/site
+
+  deploy:
+    needs: render
+    if: github.ref == 'refs/heads/gh-pages' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}assets/calendar-dark.webp
+    steps:
+      - name: Publish both themes to GitHub Pages
+        id: publish
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
