@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { chromium } from 'playwright-core'
+import { prepareCanvas } from './draw.mjs'
 import { calendar, readGrid } from './grid.mjs'
 import { verifyAnimation } from './verify.mjs'
 
@@ -10,48 +11,77 @@ const days = Array.from({ length: 365 }, (_, i) => ({
   date: new Date(Date.UTC(2025, 11, 14 + i)).toISOString().slice(0, 10),
   level: i % 5,
 }))
-const labels = 'Dec Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'
-  .split(' ')
-  .map((label, i) => ({ label, weeks: i === 12 ? 5 : 4 }))
-const grid = { cells: days, labels, total: '17,259' }
 
-test('the public view orders days by date and preserves partial weeks', async () => {
+test('the banner accepts dates and levels without calendar headings or labels', async () => {
   const browser = await chromium.launch({ channel: 'chrome' })
   try {
     const page = await browser.newPage()
     const html =
-      '<h2>17,259\n contributions in the last year</h2><table><tr>' +
-      labels
-        .map(
-          (m) =>
-            `<td class="ContributionCalendar-label" colspan="${m.weeks}"><span aria-hidden="true">${m.label}</span></td>`,
-        )
-        .join('') +
+      '<table><tr>' +
       days
         .toReversed()
-        .map((d) => `<td data-level="${d.level}" data-date="${d.date}"></td>`)
+        .map(
+          (d) =>
+            '<td data-level="' + d.level + '" data-date="' + d.date + '"></td>',
+        )
         .join('') +
       '</tr></table>'
-    const result = calendar(await page.evaluate(readGrid, html), now)
-    assert.equal(result.total, grid.total)
-    assert.deepEqual(result.labels, labels)
-    assert.deepEqual(result.cells.at(-1), { ...days.at(-1), col: 52, row: 0 })
-    assert.deepEqual(result.cells[6], { ...days[6], col: 0, row: 6 })
+    const cells = calendar(await page.evaluate(readGrid, html), now)
+    assert.deepEqual(cells.at(-1), { ...days.at(-1), col: 52, row: 0 })
+    assert.deepEqual(cells[6], { ...days[6], col: 0, row: 6 })
+    const missing = await page.evaluate(
+      readGrid,
+      html.replace('data-level="4"', ''),
+    )
+    assert.throws(() => calendar(missing, now), /Invalid contribution level/)
   } finally {
     await browser.close()
   }
 })
 
 test('reject incomplete, stale and inconsistent calendars', () => {
-  for (const change of [
-    { total: undefined },
-    { cells: days.slice(1) },
-    { cells: days.with(5, days[6]) },
-    { cells: days.with(12, { ...days[12], level: 5 }) },
-    { labels: labels.slice(1) },
+  for (const cells of [
+    days.slice(1),
+    days.with(5, days[6]),
+    days.with(12, { ...days[12], level: 5 }),
   ])
-    assert.throws(() => calendar({ ...grid, ...change }, now))
-  assert.throws(() => calendar(grid, new Date('2026-12-16')), /ends on/)
+    assert.throws(() => calendar(cells, now))
+  assert.throws(() => calendar(days, new Date('2026-12-16')), /ends on/)
+})
+
+test('the ribbon loops continuously and responds to contribution levels without drawing text', async () => {
+  const browser = await chromium.launch({ channel: 'chrome' })
+  try {
+    const page = await browser.newPage()
+    const cells = calendar(days, now)
+    const setup = (cells) =>
+      page.evaluate(prepareCanvas, {
+        cells,
+        count: 384,
+        width: 748,
+        height: 178,
+      })
+    await page.evaluate(() => {
+      // GitHub already draws the count, dates and help text below the profile.
+      CanvasRenderingContext2D.prototype.fillText = () => {
+        throw new Error('Keep labels in the native contribution graph.')
+      }
+    })
+    await setup(cells)
+    const frame = (n) =>
+      page.evaluate(
+        (n) => window.draw(n, document.createElement('canvas').toDataURL()),
+        n,
+      )
+    const start = await frame(0)
+    assert(start === (await frame(384)))
+    assert(start !== (await frame(383)))
+    assert(start !== (await frame(1)))
+    await setup(cells.map((c) => ({ ...c, level: 0 })))
+    assert(start !== (await frame(0)))
+  } finally {
+    await browser.close()
+  }
 })
 
 test('reject the oversized original and broken animation metadata', () => {

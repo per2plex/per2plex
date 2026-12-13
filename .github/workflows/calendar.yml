@@ -27,10 +27,10 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
-      - name: Install the WebP encoder and calendar fonts
+      - name: Install the WebP encoder
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ffmpeg fonts-liberation
+          sudo apt-get install -y --no-install-recommends ffmpeg
       - run: npm ci --ignore-scripts
       - run: npm test
       - run: npm run build
