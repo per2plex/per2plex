@@ -1,223 +1,215 @@
-/** Prepare the two calendar themes in a blank browser page. Call window.draw with a frame index and a disk image URL. */
-export function prepareCanvas({ cells, labels, total, loop }) {
+/** Install window.draw(frame, diskUrl) on a blank browser page for an ordered year of daily contributions. */
+export function prepareCanvas({
+  cells,
+  count,
+  width: canvasWidth,
+  height: canvasHeight,
+}) {
+  const centerX = 592,
+    centerY = 90,
+    scale = 0.58,
+    rim = scale * 67
   const canvas = document.createElement('canvas'),
-    ctx = canvas.getContext('2d')
-  const W = 748,
-    H = 206
-  canvas.width = W * 2
-  canvas.height = H * 2
+    ctx = canvas.getContext('2d', { alpha: false })
+  canvas.width = canvasWidth * 2
+  canvas.height = canvasHeight * 2
   ctx.scale(2, 2)
-  const clamp = (x) => Math.max(0, Math.min(1, x))
-  const smooth = (x) => clamp(x) ** 2 * (3 - 2 * clamp(x))
-  const mix = (a, b, u) => a + (b - a) * u
-  const tau = Math.PI * 2
-  const start = 52,
-    mid = 115,
-    step = 13,
-    center = 605
-  const weeks = cells.at(-1).col + 1
-  const width = weeks * step
-  const fadeWidth = (width * loop.fade) / loop.duration
-  const margin = start - 5
-  function box(x, y, w, h, r, fill, stroke) {
-    ctx.beginPath()
-    ctx.roundRect(x, y, w, h, r)
-    if (fill) {
-      ctx.fillStyle = fill
+  const TAU = Math.PI * 2,
+    clamp = (x) => Math.max(0, Math.min(1, x)),
+    smooth = (x) => clamp(x) ** 2 * (3 - 2 * clamp(x))
+  // Seed the stars and tile offsets once so they stay fixed across frames and daily builds.
+  let seed = 973
+  function rand() {
+    seed = (seed * 16807) % 2147483647
+    return seed / 2147483647
+  }
+  const stars = Array.from({ length: 820 }, () => ({
+    x: rand() * canvasWidth,
+    y: rand() * canvasHeight,
+    r: 0.15 + rand() ** 5 * 1.05,
+    phaseOffset: rand(),
+    brightness: rand() * 0.62 + 0.25,
+    cycles: 1 + Math.floor(rand() * 3),
+  }))
+  const weeks = cells.at(-1).col + 1,
+    pitch = 13,
+    width = weeks * pitch
+  const palette = ['#263545', '#0d603a', '#1f9b55', '#3ad776', '#99ffa5']
+  const glow = (x, y, r, color) => {
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r)
+    g.addColorStop(0, color)
+    g.addColorStop(1, color.slice(0, 7) + '00')
+    ctx.fillStyle = g
+    ctx.fillRect(x - r, y - r, 2 * r, 2 * r)
+  }
+  // Use the same path for tile outlines and their trails as the seven rows converge.
+  const curve = (x, d) => {
+    const q = clamp((x - 308) / (centerX - 308))
+    const bend = clamp(q + 0.085 * smooth((q - 0.15) / 0.82))
+    const spread = (1 - 0.977 * bend ** 2.3) * (0.83 + 0.17 * smooth(x / 195))
+    const rise = centerY + 17 * Math.sin((x - 119) / 103) * (1 - smooth(q))
+    const y = rise - 105 * bend * bend * Math.sin(Math.PI * bend)
+    return [
+      x +
+        18 * bend * bend * (1 - bend) +
+        d * 1.2 * Math.cos((x - 125) / 104) * (1 - bend),
+      y + d * pitch * spread,
+    ]
+  }
+  const days = cells.map(({ row, col, level }) => ({
+    row: row - 3,
+    col,
+    level,
+    noise: rand() - 0.5,
+    offset: rand() - 0.5,
+  }))
+
+  const corners = Array.from({ length: 32 }, (_, i) => {
+    const angle = (i * TAU) / 32
+    const side = (v) => Math.sign(v) * Math.abs(v) ** 0.41
+    return [side(Math.cos(angle)), side(Math.sin(angle))]
+  })
+  const sky = ctx.createLinearGradient(0, 0, 470, 120)
+  sky.addColorStop(0, '#070b14')
+  sky.addColorStop(0.52, '#0a0c1b')
+  sky.addColorStop(1, '#110316')
+  const bg = document.createElement('canvas')
+  bg.width = canvas.width
+  bg.height = canvas.height
+  const space = bg.getContext('2d')
+  space.scale(2, 2)
+  const blend = space.createLinearGradient(
+    centerX - 520 * scale,
+    0,
+    centerX - 205 * scale,
+    0,
+  )
+  blend.addColorStop(0, '#0000')
+  blend.addColorStop(1, '#000')
+  const tail = ctx.createLinearGradient(304, 0, centerX, 0)
+  tail.addColorStop(0, '#43d99600')
+  tail.addColorStop(0.6, '#50cf9322')
+  tail.addColorStop(1, '#98ffbe55')
+  function drawSky(img, phase) {
+    ctx.fillStyle = sky
+    ctx.fillRect(0, 0, canvasWidth, canvasHeight)
+    glow(214, 135, 196, '#1133423a')
+    glow(411, 5, 176, '#51285845')
+    space.globalCompositeOperation = 'source-over'
+    space.clearRect(0, 0, canvasWidth, canvasHeight)
+    space.drawImage(
+      img,
+      centerX - 520 * scale,
+      centerY - 292 * scale,
+      1040 * scale,
+      584 * scale,
+    )
+    space.globalCompositeOperation = 'destination-in'
+    space.fillStyle = blend
+    space.fillRect(0, 0, canvasWidth, canvasHeight)
+    ctx.drawImage(bg, 0, 0, canvasWidth, canvasHeight)
+    ctx.save()
+    ctx.globalCompositeOperation = 'lighter'
+    for (const { x, y, r, phaseOffset, brightness, cycles } of stars) {
+      const alpha =
+        brightness *
+        (0.73 + 0.27 * Math.sin((phaseOffset + phase * cycles) * TAU)) *
+        (1 - smooth((x - 287) / 210))
+      if (alpha < 0.03) continue
+      ctx.globalAlpha = alpha
+      if (r > 0.62)
+        glow(x, y, 5 * r, phaseOffset > 0.5 ? '#a994fc50' : '#85bdff44')
+      ctx.beginPath()
+      ctx.arc(x, y, r, 0, TAU)
+      ctx.fillStyle = phaseOffset > 0.5 ? '#efeaff' : '#b8dbff'
       ctx.fill()
     }
-    if (stroke) {
-      ctx.strokeStyle = stroke
+    ctx.restore()
+  }
+
+  function drawRibbon(phase) {
+    ctx.save()
+    ctx.beginPath()
+    ctx.rect(0, 0, canvasWidth, canvasHeight)
+    ctx.moveTo(centerX + rim, centerY)
+    ctx.arc(centerX, centerY, rim, 0, TAU)
+    ctx.clip('evenodd')
+    ctx.lineWidth = 0.5
+    ctx.strokeStyle = tail
+    for (let j = 0; j < 28; j++) {
+      const d = (j - 13.5) * 0.253
+      ctx.beginPath()
+      for (let x = 304; x <= centerX; x += 2) ctx.lineTo(...curve(x, d))
       ctx.stroke()
     }
-  }
-  function text(str, x, y, color, font = 12) {
-    ctx.font = font + 'px Arial,sans-serif'
-    ctx.fillStyle = color
-    ctx.fillText(str, x, y)
-  }
-  function draw(img, n, light) {
-    const colors = light
-      ? ['#eff2f5', '#aceebb', '#4ac26b', '#2da44e', '#116329']
-      : ['#151b23', '#033a16', '#196c2e', '#2ea043', '#56d364']
-    const bg = light ? '#ffffff' : '#0d1117',
-      fg = light ? '#1f2328' : '#f0f6fc',
-      sub = light ? '#59636e' : '#9198a1'
-    const border = light ? '#d1d9e0' : '#3d444d'
-    const phase = n / (loop.fps * loop.duration)
-    const gap = 33.4
-    // Wrap each week only after its tiles have passed behind the disk.
-    const shift = step * loop.initialWeeks + phase * width
-    const weekX = (col) => margin + ((5 + step * col + shift) % width)
-    ctx.fillStyle = bg
-    ctx.fillRect(0, 0, W, H)
-    text(total + ' contributions in the last year', 0, 18, fg, 16)
-    ctx.save()
-    box(0.5, 32.5, W - 1, H - 33, 6, bg)
-    ctx.clip()
-    {
-      ctx.save()
-      const scale = 0.52
-      const skyW = 1040 * scale,
-        skyH = 584 * scale
-      const sky = ctx.createRadialGradient(center, mid, 0, center, mid, 240)
-      for (let j = 0; j <= 20; j++) {
-        const amount = smooth((j / 20 - 0.32) / 0.68)
-        sky.addColorStop(
-          j / 20,
-          bg +
-            Math.round(255 * amount)
-              .toString(16)
-              .padStart(2, '0'),
-        )
+    // Start near the middle of the year so the newest weeks are visible on the first frame.
+    for (const { row, col, level, noise, offset } of days) {
+      const x = ((col + 30 + weeks * phase) * pitch) % width
+      if (x >= centerX) continue
+      const lift = 1 - smooth(x / 188),
+        infall = smooth((x - 343) / 213)
+      const flicker = Math.sin(TAU * (phase * 2 + noise))
+      const lane =
+        row + lift ** 2 * (noise * 3 + 0.23 * flicker) + noise * infall * 0.78
+      const pos = x + offset * (lift * 9 + infall * 6)
+      const [cx, cy] = curve(pos, lane)
+      const radius = Math.hypot(cx - centerX, cy - centerY)
+      const visibility = smooth(x / 86) * smooth((radius - rim + 2) / 15)
+      if (!visibility) continue
+      const strength = smooth((pos - 405) / 157)
+      const size = 5 * (1 - lift * 0.55)
+      const angle = lift * noise * 1.3
+      const cos = Math.cos(angle),
+        sin = Math.sin(angle)
+      const alpha =
+        visibility *
+        (level ? 0.88 + 0.12 * smooth(level / 3) : 0.52 * (1 - strength))
+      if (level >= 3) {
+        ctx.globalAlpha = visibility * (0.55 + 0.3 * strength)
+        glow(cx, cy, 14, level === 4 ? '#66ff9c5a' : '#45ff8840')
       }
-      ctx.drawImage(img, center - skyW / 2, mid - skyH / 2, skyW, skyH)
-      ctx.fillStyle = sky
-      ctx.fillRect(0, 30, W, H)
-      ctx.restore()
-    }
-    for (let [r, label] of [
-      [1, 'Mon'],
-      [3, 'Wed'],
-      [5, 'Fri'],
-    ])
-      text(label, 15, mid + (r - 3) * step + 4, fg)
-    ctx.save()
-    ctx.beginPath()
-    ctx.rect(start - 5, 35, W - start + 5, 29)
-    ctx.clip()
-    let column = 0
-    for (const month of labels) {
-      const x = weekX(column) - 5
-      // A month split across the calendar boundary needs only one label.
-      if (column !== 0 || labels[0].label !== labels.at(-1).label) {
-        ctx.globalAlpha =
-          smooth((x - margin) / 16) * (1 - smooth((x - 422) / 52))
-        text(month.label, x, 59, fg)
+      ctx.beginPath()
+      for (const [u, v] of corners) {
+        const sx = (u * cos - v * sin) * size * (1 + 0.35 * strength)
+        const dy = ((u * sin + v * cos) * size) / pitch
+        ctx.lineTo(...curve(pos + sx, lane + dy))
       }
-      column += month.weeks
-    }
-    ctx.restore()
-    text('Learn how we count contributions', 15, 186, sub)
-    const path = (q, d) => [
-      403 + 202 * q + 26 * q * q * (1 - q),
-      mid -
-        112 * q * q * Math.sin(Math.PI * q) +
-        d * 13 * (1 - 0.97 * q ** 1.55),
-    ]
-    {
-      ctx.save()
-      for (let j = 0; j < 21; j++) {
-        ctx.beginPath()
-        for (let k = 0; k < 60; k++) {
-          const u = 0.32 + 0.0089 * k,
-            [x, y] = path(u, (j - 10) * 0.33)
-          ctx.lineTo(x, y + Math.sin(j * 52) * 3)
-        }
-        ctx.strokeStyle = 'rgba(101,255,166,.115)'
-        ctx.lineWidth = 0.6
-        ctx.stroke()
-      }
-      ctx.restore()
-    }
-
-    const field = (x, y) => {
-      if (x <= 403) return [x, y, Math.hypot(x - center, y - mid)]
-      const dx = x - center
-      const s = clamp((x - 403) / 202)
-      const q = clamp(s + 0.115 * smooth((s - 0.18) / 0.75))
-      const [px, py] = path(q, (y - mid) / step)
-      const cross = smooth((dx + 74) / 74) * (1 - 0.77 * smooth(-dx / 24))
-      const xx = mix(px, center, cross),
-        yy = mix(py, mid, cross)
-      return [xx, yy, Math.hypot(xx - center, yy - mid)]
-    }
-    ctx.save()
-    // A piece can cross the rim before its centre does.
-    ctx.beginPath()
-    ctx.rect(0, 0, W, H)
-    ctx.moveTo(center + gap * 1.04, mid)
-    ctx.arc(center, mid, gap * 1.04, 0, tau)
-    ctx.clip('evenodd')
-    ctx.beginPath()
-    ctx.rect(start - 5, 32, W - start + 5, H - 32)
-    ctx.clip()
-    for (const { row, col, level } of cells) {
-      const x = weekX(col),
-        y = mid + (row - 3) * step
-      if (x > center) continue
-      if (x <= 403) {
-        ctx.globalAlpha = smooth((x - margin) / fadeWidth)
-        box(x - 5, y - 5, 10, 10, 2, colors[level])
-        ctx.globalAlpha = 1
-        continue
-      }
-      const drift = smooth((x - 448) / 122)
-      const offsetX = drift * 3 * Math.sin(col * 31 + row * 7),
-        offsetY = drift * 6 * Math.cos(col * 23 + row * 17)
-      const [, , dist] = field(x + offsetX, y + offsetY)
-      const near = 1 - smooth((dist - 24) / 112)
-      const visibility = smooth((dist - gap + 1) / 10)
-      const fade = smooth((near - 0.04) / 0.96)
-      const opacity = visibility * (level ? 1 : 1 - fade)
-      if (opacity > 0) {
-        ctx.save()
-        ctx.globalAlpha = opacity
-        ctx.fillStyle = colors[level]
-        ctx.beginPath()
-        for (let i = 0; i < 32; i++) {
-          const theta = (tau * i) / 32
-          const corner = (v) => 5 * Math.sign(v) * Math.pow(Math.abs(v), 0.42)
-          const [vx, vy] = field(
-            x + offsetX + corner(Math.cos(theta)),
-            y + offsetY + corner(Math.sin(theta)),
-          )
-          ctx.lineTo(vx, vy)
-        }
-        ctx.closePath()
+      ctx.closePath()
+      ctx.fillStyle = palette[level]
+      ctx.globalAlpha = alpha
+      ctx.fill()
+      if (level) {
+        ctx.globalAlpha = alpha * strength * 0.88
+        ctx.fillStyle = '#99ffc4'
         ctx.fill()
-        if (level) {
-          ctx.globalAlpha *= fade * 0.84
-          ctx.fillStyle = '#77ffae'
-          ctx.fill()
-        }
-        ctx.restore()
       }
+      ctx.globalAlpha = 1
     }
-    ctx.restore()
-    {
+    ctx.globalCompositeOperation = 'lighter'
+    for (let j = 0; j < 90; j++) {
+      const p = (j * 0.61803398875 + phase * (4 + 2 * (j % 2))) % 1
+      const d = 4.3 * Math.sin(j * 534)
+      const x = 270 + 300 * p ** 1.4
+      const [cx, cy] = curve(x, d),
+        [dx, dy] = curve(x + 1, d)
       ctx.save()
-      ctx.globalCompositeOperation = 'lighter'
-      for (let j = 0; j < 51; j++) {
-        const p = (j * 0.61803398875 + phase * (4 + 2 * (j % 2))) % 1,
-          d = 3.3 * Math.sin(j * 534)
-        const q = 0.25 + 0.63 * p ** 1.5
-        const [x, y] = path(q, d),
-          [u, v] = path(q + 0.001, d)
-        ctx.save()
-        ctx.translate(x, y + Math.sin(j * 32) * 6 * q)
-        ctx.rotate(Math.atan2(v - y, u - x))
-        ctx.globalAlpha = Math.sin(p * Math.PI) ** 2 * 0.67
-        box(
-          0,
-          0,
-          1 + q * q * 16,
-          0.7 + 0.5 * (1 - p),
-          0.35,
-          j % 4 ? '#50f595' : '#f3ffbd',
-        )
-        ctx.restore()
-      }
+      ctx.translate(cx, cy + Math.sin(j * 32) * 5)
+      ctx.rotate(Math.atan2(dy - cy, dx - cx))
+      ctx.globalAlpha = Math.sin(p * Math.PI) ** 2 * (0.34 + 0.34 * (j % 2))
+      ctx.fillStyle = j % 4 ? '#61f69c' : '#f8fff2'
+      ctx.fillRect(0, 0, 0.9 + 13 * p ** 3, 0.6)
       ctx.restore()
     }
     ctx.restore()
-    box(0.5, 32.5, W - 1, H - 33, 6, null, border)
-    return canvas.toDataURL()
   }
-  window.draw = async (n, src) => {
+
+  window.draw = async (n, url) => {
     const img = new Image()
-    img.src = src
+    img.src = url
     await img.decode()
-    return [draw(img, n, false), draw(img, n, true)]
+    const phase = (n % count) / count
+    drawSky(img, phase)
+    drawRibbon(phase)
+    return canvas.toDataURL()
   }
 }

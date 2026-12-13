@@ -1,31 +1,16 @@
 import assert from 'node:assert/strict'
 
-/** Parse GitHub's public contribution fragment in a browser without executing its markup. */
+/** Extract dates and intensity levels from a public contribution fragment in a browser. */
 export function readGrid(html) {
   const doc = new DOMParser().parseFromString(html, 'text/html')
-  const total = doc.body.textContent.match(
-    /([\d,]+)\s+contributions?\s+in the last year/i,
-  )?.[1]
-  const cells = Array.from(doc.querySelectorAll('td[data-date]'), (td) => ({
+  return Array.from(doc.querySelectorAll('td[data-date]'), (td) => ({
     date: td.dataset.date,
-    level: Number(td.dataset.level),
+    level: td.dataset.level ? Number(td.dataset.level) : NaN,
   }))
-  const labels = Array.from(
-    doc.querySelectorAll('td.ContributionCalendar-label[colspan]'),
-    (td) => ({
-      label: td.querySelector('[aria-hidden="true"]')?.textContent.trim() || '',
-      weeks: td.colSpan,
-    }),
-  )
-  return { total, cells, labels }
 }
 
 /** Require a recent, continuous year before mapping dates to their Sunday-based grid positions. */
-export function calendar({ total, cells, labels }, now = new Date()) {
-  assert(
-    /^\d[\d,]*$/.test(total),
-    'Missing contribution count. Check GitHub’s calendar heading.',
-  )
+export function calendar(cells, now = new Date()) {
   assert(
     cells.length >= 365 && cells.length <= 371,
     `Received ${cells.length} days. Check GitHub’s calendar markup.`,
@@ -39,7 +24,7 @@ export function calendar({ total, cells, labels }, now = new Date()) {
     Math.abs(Math.floor(now.getTime() / day) * day - Date.parse(last)) <= day,
     `Calendar ends on ${last}. Retry with fresh data.`,
   )
-  const grid = ordered.map(({ date, level }, i) => {
+  return ordered.map(({ date, level }, i) => {
     assert.equal(
       Date.parse(date),
       first + i * day,
@@ -56,10 +41,4 @@ export function calendar({ total, cells, labels }, now = new Date()) {
       col: Math.floor((i + offset) / 7),
     }
   })
-  assert(
-    labels.filter((m) => m.label).length >= 11 &&
-      labels.reduce((n, m) => n + m.weeks, 0) === grid.at(-1).col + 1,
-    'Incomplete month labels. Check the contribution calendar columns.',
-  )
-  return { total, cells: grid, labels }
 }
